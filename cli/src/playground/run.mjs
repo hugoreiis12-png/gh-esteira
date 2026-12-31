@@ -11,7 +11,7 @@ import { evaluateSuite, evaluateTypecheck } from "./gates.mjs";
  *   1. snapshot commit  — index content as an anonymous commit (no ref updates)
  *   2. baseline commit  — HEAD (optional)
  *   3. both extracted to temp dirs via `git archive`
- *   4. commands run twice (staged + baseline) and compared
+ *   4. commands run on the staged snapshot; on the baseline only if they fail
  * Nothing in the developer's working tree or the real repository is touched.
  */
 /**
@@ -45,11 +45,16 @@ export function runPlayground({ root, settings, commands, baselineRef, stagedRef
     if (linked.length) lines.push(`deps   reaproveitadas do projeto: ${linked.join(", ")}`);
     const results = [];
 
+    // The base only runs to tell an old failure from a new one: a command that
+    // passed (or never ran) on the staged snapshot has nothing to compare.
+    const compareWithBase = (/** @type {import("../types.js").CommandResult} */ staged, /** @type {string} */ cmd) =>
+      staged.code !== 0 && staged.code !== 127 && staged.code !== "timeout" && baselineDir
+        ? runCommand(baselineDir, cmd, { timeoutMs: configured.timeoutMs })
+        : null;
+
     if (commands.test) {
       const staged = runCommand(stagedDir, commands.test, { timeoutMs: configured.timeoutMs });
-      const baseline = baselineDir
-        ? runCommand(baselineDir, commands.test, { timeoutMs: configured.timeoutMs })
-        : null;
+      const baseline = compareWithBase(staged, commands.test);
       const evalResult = evaluateSuite({ staged, baseline, settings: configured });
       if (evalResult.finding) findings.push(evalResult.finding);
       lines.push(...evalResult.lines);
@@ -68,10 +73,7 @@ export function runPlayground({ root, settings, commands, baselineRef, stagedRef
 
     if (commands.typecheck) {
       const staged = runCommand(stagedDir, commands.typecheck, { timeoutMs: configured.timeoutMs });
-      // Baseline only when needed: a clean staged typecheck has nothing to compare.
-      const baseline = staged.code !== 0 && staged.code !== 127 && staged.code !== "timeout" && baselineDir
-        ? runCommand(baselineDir, commands.typecheck, { timeoutMs: configured.timeoutMs })
-        : null;
+      const baseline = compareWithBase(staged, commands.typecheck);
       const evalResult = evaluateTypecheck({ staged, baseline, settings: configured });
       if (evalResult.finding) findings.push(evalResult.finding);
       lines.push(...evalResult.lines);

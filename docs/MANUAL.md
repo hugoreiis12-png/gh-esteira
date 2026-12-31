@@ -4,7 +4,7 @@ A Esteira é uma extensão do GitHub CLI que coloca um pipeline de CI/CD com foc
 
 > Os blocos de comando deste manual não têm comentários (`#`): no zsh interativo, `#` não é comentário a menos que você rode `setopt interactivecomments`. Copie e cole um bloco por vez.
 
-> Versão documentada: **v0.2.5**. Repositório: `https://github.com/hugoreiis12-png/gh-esteira`.
+> Versão documentada: **v0.2.6**. Repositório: `https://github.com/hugoreiis12-png/gh-esteira`.
 
 ---
 
@@ -50,7 +50,7 @@ Você usa o git normalmente. A esteira roda sozinha em cada comando:
 ## 3. Instalação
 
 ```bash
-gh extension install hugoreiis12-png/gh-esteira --pin v0.2.5
+gh extension install hugoreiis12-png/gh-esteira --pin v0.2.6
 gh esteira --version
 ```
 
@@ -373,12 +373,13 @@ Promoção manual: `gh esteira promote --tag <sha> --env staging --repo OWNER/gi
 
 ---
 
-## 13. Limitações conhecidas (v0.2.5)
+## 13. Limitações conhecidas (v0.2.6)
 
 - **Regras estáticas são heurísticas:** batem em texto, inclusive dentro de strings e comentários. Se um falso positivo aparecer, reescreva o trecho. Não existe allowlist por linha.
 - **Subpastas:** quando o código está numa única subpasta (ex.: `cli/`, com `package.json` de scripts `test`/`typecheck`), o `init` usa esses comandos na raiz sozinho (`npm --prefix cli run test`). Com várias subpastas, configure `profile.commands` à mão.
 - **Heal:** a resposta do modelo é tratada como não confiável. Sem `--apply` nada dela é executado nem gravado no projeto; com `--apply` os testes **executam o código proposto na sua máquina**, então leia antes. Sem comandos de verificação, o heal não aplica nada.
 - **Dependências no gate:** quando o commit ou o push muda um manifesto ou lockfile, o gate audita o conteúdo que vai entrar (não o working tree). Pacote malicioso sempre bloqueia; vulnerabilidade em `audit.failOn` ou acima bloqueia quando é nova (as que já existiam geram aviso). Sem conseguir auditar (vlt exigido e ausente, falha do vlt, OSV.dev inacessível), o gate bloqueia. `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `poetry.lock` e `uv.lock` não são lidos.
+- **Latência:** o playground roda a suíte e o typecheck uma vez; a base (`HEAD`) só roda quando a versão nova falha. O parecer do Hermes só é pedido quando há finding bloqueante (no audit, quando há advisory).
 - **Heal (verificação):** a correção é validada pelo projeto, não por prova formal.
 - **Repositórios embutidos:** pastas que são outros repositórios git (gitlinks) não são validadas pelo gate do repositório externo. Rode a Esteira em cada um deles.
 - **Idioma:** as mensagens da CLI estão em PT-BR. IDs de regra, chaves de JSON e os textos vindos do OSV.dev (resumo do advisory) continuam em inglês.
