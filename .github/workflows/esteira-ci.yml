@@ -25,7 +25,7 @@ jobs:
         run: npm --prefix cli run typecheck
       - name: Test
         run: npm --prefix cli test
-      # The pinned gate below (v0.2.2) predates the dependency check: audit here too.
+      # Audits the whole project on every run; the gate only judges what changed.
       - name: Install vlt
         run: npm install -g vlt@1.10.1
       - name: Audit dependencies (vlt, fails closed)
@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ESTEIRA_REPO: hugoreiis12-png/gh-esteira
-      ESTEIRA_REF: bdc50b87fa16770a85aea827ba2d1217f7bf95cd # pinned: v0.2.2
+      ESTEIRA_REF: 848cd0e8c94b8e2f311ce491d13fab1ebd346e35 # pinned: v0.2.5
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned: v4
