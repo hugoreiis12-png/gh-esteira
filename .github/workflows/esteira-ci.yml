@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ESTEIRA_REPO: hugoreiis12-png/gh-esteira
-      ESTEIRA_REF: 848cd0e8c94b8e2f311ce491d13fab1ebd346e35 # pinned: v0.2.5
+      ESTEIRA_REF: 2d63cc6e551b3bd09ea625410942fb0946e88874 # pinned: v0.2.6
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned: v4

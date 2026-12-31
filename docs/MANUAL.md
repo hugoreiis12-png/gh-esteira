@@ -4,7 +4,7 @@ A Esteira é uma extensão do GitHub CLI que coloca um pipeline de CI/CD com foc
 
 > Os blocos de comando deste manual não têm comentários (`#`): no zsh interativo, `#` não é comentário a menos que você rode `setopt interactivecomments`. Copie e cole um bloco por vez.
 
-> Versão documentada: **v0.2.5**. Repositório: `https://github.com/hugoreiis12-png/gh-esteira`.
+> Versão documentada: **v0.2.6**. Repositório: `https://github.com/hugoreiis12-png/gh-esteira`.
 
 ---
 
@@ -50,7 +50,7 @@ Você usa o git normalmente. A esteira roda sozinha em cada comando:
 ## 3. Instalação
 
 ```bash
-gh extension install hugoreiis12-png/gh-esteira --pin v0.2.5
+gh extension install hugoreiis12-png/gh-esteira --pin v0.2.6
 gh esteira --version
 ```
 
@@ -373,7 +373,7 @@ Promoção manual: `gh esteira promote --tag <sha> --env staging --repo OWNER/gi
 
 ---
 
-## 13. Limitações conhecidas (v0.2.5)
+## 13. Limitações conhecidas (v0.2.6)
 
 - **Regras estáticas são heurísticas:** batem em texto, inclusive dentro de strings e comentários. Se um falso positivo aparecer, reescreva o trecho. Não existe allowlist por linha.
 - **Subpastas:** quando o código está numa única subpasta (ex.: `cli/`, com `package.json` de scripts `test`/`typecheck`), o `init` usa esses comandos na raiz sozinho (`npm --prefix cli run test`). Com várias subpastas, configure `profile.commands` à mão.
