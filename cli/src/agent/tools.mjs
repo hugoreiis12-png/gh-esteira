@@ -6,6 +6,7 @@ import { errorLine, readJson } from "../lib/fs-tools.mjs";
 import { gitText, extractCommit, linkDependencies, makeTempPlayground, headCommit } from "../playground/workspace.mjs";
 import { runCommand } from "../playground/runner.mjs";
 import { verifyAttestation } from "../gate/attest.mjs";
+import { isGitPath, isSecretPath } from "./secret-paths.mjs";
 import { clip, gitOrError, text, MAX_READ_CHARS, MAX_LIST, MAX_LOG_CHARS } from "./tool-kit.mjs";
 import { ghText, REMOTE_TOOLS } from "./tools-remote.mjs";
 
@@ -23,9 +24,6 @@ const TEST_TIMEOUT_MS = 120_000;
 const MAX_PATTERN_CHARS = 200;
 const MAX_REF_CHARS = 100;
 
-// Credentials never reach the model, even when the user asks to read them.
-const SECRET_FILE = /(?:^|\/)(?:\.env(?:\.(?!example$)[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|[^/]*\.(?:pem|key|p12|pfx|jks|keystore)|id_rsa[^/]*|config\.env)$/;
-
 /**
  * Resolves a path given by the model inside the project. Rejects escapes, .git and secrets.
  * @param {string} root @param {unknown} rel
@@ -36,8 +34,9 @@ export function safeRelPath(root, rel) {
   const back = path.relative(root, path.resolve(root, rel));
   if (back === ".." || back.startsWith(`..${path.sep}`) || path.isAbsolute(back)) throw new Error("caminho fora do projeto");
   const posix = back.split(path.sep).join("/");
-  if (posix === ".git" || posix.startsWith(".git/")) throw new Error(".git não é lido pelo agente");
-  if (SECRET_FILE.test(posix)) throw new Error("arquivo de credenciais: não é enviado ao agente");
+  if (isGitPath(posix)) throw new Error(".git não é lido pelo agente");
+  if (posix.includes(":")) throw new Error("caminho inválido");
+  if (isSecretPath(posix)) throw new Error("arquivo de credenciais: não é enviado ao agente");
   return posix;
 }
 
@@ -137,12 +136,22 @@ function searchCode(root, pattern) {
   try {
     const hits = gitText(root, ["grep", "-n", "-I", "-F", "--no-color", "-e", pattern.slice(0, MAX_PATTERN_CHARS)])
       .split("\n")
-      .filter((line) => line && !SECRET_FILE.test(line.split(":")[0]));
+      .filter((line) => line && !isSecretPath(line.split(":")[0]));
     return hits.length ? clip(hits.slice(0, MAX_LIST).join("\n"), MAX_READ_CHARS) : "nenhuma ocorrência";
   } catch (error) {
     // git grep exits 1 when nothing matches.
     return /** @type {{ status?: number }} */ (error).status === 1 ? "nenhuma ocorrência" : `git grep falhou: ${errorLine(error)}`;
   }
+}
+
+/** Diff of the working tree, credential files left out. @param {string} root @param {unknown} rel */
+function diffAgainstHead(root, rel) {
+  const spec = rel ? [":(literal)" + safeRelPath(root, rel)] : [];
+  const names = gitOrError(root, ["diff", "HEAD", "--name-only", "--no-renames", "--", ...spec]).split("\n");
+  const safe = names.filter((name) => name && !isSecretPath(name)).map((name) => ":(top,literal)" + name);
+  if (safe.length === 0) return "sem diferenças que possam ser mostradas";
+  const diff = (/** @type {string[]} */ extra) => gitOrError(root, ["diff", "HEAD", "--no-color", "--no-renames", ...extra, "--", ...safe]);
+  return clip(`${diff(["--stat"])}\n${diff([])}`, MAX_READ_CHARS);
 }
 
 /** @type {Record<string, AgentTool>} */
@@ -163,7 +172,7 @@ const LOCAL_TOOLS = {
     run: (ctx, args) => {
       const prefix = text(args.prefix).replace(/^\.\//, "");
       const files = gitOrError(ctx.root, ["ls-files", "--cached", "--others", "--exclude-standard"]).split("\n")
-        .filter((f) => f && f.startsWith(prefix) && !SECRET_FILE.test(f));
+        .filter((f) => f && f.startsWith(prefix) && !isSecretPath(f));
       return files.slice(0, MAX_LIST).join("\n") + (files.length > MAX_LIST ? `\n…(${files.length - MAX_LIST} a mais)` : "");
     },
   },
@@ -199,10 +208,7 @@ const LOCAL_TOOLS = {
   git_diff: {
     description: "Diff do working tree contra HEAD (opcionalmente de um caminho).",
     args: '{"path": "opcional"}',
-    run: (ctx, args) => {
-      const spec = args.path ? [":(literal)" + safeRelPath(ctx.root, args.path)] : [];
-      return clip(gitOrError(ctx.root, ["diff", "HEAD", "--no-color", "--stat", "--", ...spec]) + "\n" + gitOrError(ctx.root, ["diff", "HEAD", "--no-color", "--", ...spec]), MAX_READ_CHARS);
-    },
+    run: (ctx, args) => diffAgainstHead(ctx.root, args.path),
   },
   gate_latest: {
     description: "Último registro do gate (veredito e findings).",

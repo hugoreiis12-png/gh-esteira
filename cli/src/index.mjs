@@ -31,6 +31,7 @@ const VERSION = JSON.parse(
  * @typedef {object} Flags
  * @property {boolean} json
  * @property {boolean} dryRun
+ * @property {boolean} apply
  * @property {boolean} force
  * @property {boolean} [global]
  * @property {boolean} [uninstall]
@@ -58,7 +59,7 @@ const VERSION = JSON.parse(
 function parse(argv) {
   /** @type {Flags} */
   const flags = {
-    json: false, dryRun: false, force: false, staged: false, verify: false,
+    json: false, dryRun: false, apply: false, force: false, staged: false, verify: false,
     help: false, version: false, llm: true, dir: process.cwd(),
   };
   const positional = [];
@@ -66,6 +67,7 @@ function parse(argv) {
     const a = argv[i];
     if (a === "--json") flags.json = true;
     else if (a === "--dry-run") flags.dryRun = true;
+    else if (a === "--apply") flags.apply = true;
     else if (a === "--force") flags.force = true;
     else if (a === "--global") flags.global = true;
     else if (a === "--uninstall") flags.uninstall = true;
@@ -210,7 +212,7 @@ async function main() {
       process.exitCode = await runAgent({ root: flags.dir });
       break;
     case "heal": {
-      const outcome = await runHeal({ root: flags.dir, ci: flags.ci, dryRun: flags.dryRun });
+      const outcome = await runHeal({ root: flags.dir, ci: flags.ci, apply: flags.apply });
       process.stdout.write(renderHeal(outcome));
       process.exitCode = outcome.status === "rejected" ? 1 : 0;
       break;

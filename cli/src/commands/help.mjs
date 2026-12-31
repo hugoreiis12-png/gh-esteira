@@ -57,14 +57,14 @@ export const COMMANDS = {
   },
   heal: {
     summary: "Diagnostica o problema (gate, conflito de merge ou CI), pede a correção ao Hermes e aplica só se o typecheck e os testes passarem.",
-    usage: "gh esteira heal [--ci] [--dry-run] [--dir <pasta>]",
+    usage: "gh esteira heal [--ci] [--apply] [--dir <pasta>]",
     flags: [
       ["--ci", "também analisa o último run com falha do GitHub Actions (via gh)"],
-      ["--dry-run", "verifica a correção sem gravar nada"],
+      ["--apply", "verifica e grava a proposta que você revisou (executa o código proposto)"],
       ["--dir <pasta>", "projeto alvo (padrão: pasta atual)"],
     ],
-    examples: ["gh esteira heal", "gh esteira heal --ci", "gh esteira heal --dry-run"],
-    notes: "Quando o commit é bloqueado, o pre-commit já roda o heal. A correção fica no working tree, sem stage nem commit: revise com git diff e commite de novo. Não aplica nada sem verificação e não grava se a verificação falhar. Desligar no commit: ESTEIRA_HEAL=0.",
+    examples: ["gh esteira heal", "gh esteira heal --ci", "gh esteira heal --apply"],
+    notes: "Quando o commit é bloqueado, o pre-commit pede uma proposta e a guarda em .esteira/heals/pending, sem executar nada. Leia os arquivos e só então use --apply: ele roda typecheck e testes com o código proposto e grava apenas se passar, sem stage nem commit. Desligar no commit: ESTEIRA_HEAL=0.",
   },
   analyze: {
     summary: "Detecta linguagens, gerenciador de pacotes, frameworks, infraestrutura e comandos. Só lê.",
@@ -92,11 +92,11 @@ export const COMMANDS = {
     notes: "Bloqueado? Rode `gh esteira gate --head` e faça o push de novo.",
   },
   audit: {
-    summary: "Auditoria de CVEs das dependências (npm, Python, Go, Rust) via OSV.dev.",
+    summary: "Auditoria de CVEs das dependências (npm, Python, Go, Rust) via vlt e OSV.dev.",
     usage: "gh esteira audit [--json] [--dir <pasta>]",
     flags: [["--json", "saída em JSON"]],
     examples: ["gh esteira audit"],
-    notes: "Grava .esteira/audits/latest.json. Sai com 1 quando há advisory com severidade ≥ audit.failOn (padrão: high).",
+    notes: "Grava .esteira/audits/latest.json. Sai com 1 quando há advisory com severidade ≥ audit.failOn (padrão: high). Com o vlt instalado, projetos npm com lockfile são analisados por ele, inclusive transitivas (audit.engine: auto|vlt|osv).",
   },
   report: {
     summary: "Exporta o último gate e o último audit no findings.json da skill de security-audit da Cloudflare, validado antes de gravar.",

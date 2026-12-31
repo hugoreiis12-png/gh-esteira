@@ -25,6 +25,11 @@ jobs:
         run: npm --prefix cli run typecheck
       - name: Test
         run: npm --prefix cli test
+      # Audits the whole project on every run; the gate only judges what changed.
+      - name: Install vlt
+        run: npm install -g vlt@1.10.1
+      - name: Audit dependencies (vlt, fails closed)
+        run: node cli/src/index.mjs audit --no-llm
 
   # Authoritative gate (S1/S5): local hooks and .esteira/runs records can be
   # bypassed (--no-verify) or forged, so the same gate runs here on the change
@@ -33,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ESTEIRA_REPO: hugoreiis12-png/gh-esteira
-      ESTEIRA_REF: bdc50b87fa16770a85aea827ba2d1217f7bf95cd # pinned: v0.2.2
+      ESTEIRA_REF: 848cd0e8c94b8e2f311ce491d13fab1ebd346e35 # pinned: v0.2.5
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned: v4
@@ -42,6 +47,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # pinned: v4
         with:
           node-version: '22'
+      - name: Install vlt (dependency audit of the gate)
+        run: npm install -g vlt@1.10.1
       - name: Install Esteira (pinned, no secrets)
         run: |
           git init -q "$RUNNER_TEMP/esteira"
@@ -57,4 +64,4 @@ jobs:
           git reset --soft "$BASE_SHA"
       # Policy comes from the base commit, never from the PR being judged.
       - name: Esteira gate (server-side)
-        run: node "$ESTEIRA" gate --policy-ref "$BASE_SHA"
+        run: node "$ESTEIRA" gate --policy-ref "$BASE_SHA" --no-llm

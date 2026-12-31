@@ -1,27 +1,13 @@
 /** @typedef {import("../types.js").AuditFinding} AuditFinding */
 /** @typedef {import("../types.js").AuditRecord} AuditRecord */
 /** @typedef {import("../types.js").AuditSeverity} AuditSeverity */
-import { readJson, writeFile, errorLine } from "../lib/fs-tools.mjs";
+import { readJson, writeFile } from "../lib/fs-tools.mjs";
 import { auditAdvisory } from "../hermes/advisory.mjs";
-import { collectDependencies, sbomSummary } from "./manifests.mjs";
-import { collectCves } from "./osv.mjs";
+import { sbomSummary } from "./manifests.mjs";
 import { render } from "./report.mjs";
+import { SEVERITY_ORDER, readAuditConfig, scanDependencies } from "./scan.mjs";
 
-/** @type {Record<AuditSeverity, number>} */
-export const SEVERITY_ORDER = { critical: 4, high: 3, medium: 2, low: 1, unknown: 0 };
-
-/** Audit policy from .esteira/project.json (written by `gh esteira init`). */
-/** @param {string} root @returns {{ failOn: AuditSeverity, maxDetails: number, sources: string[] }} */
-export function readAuditConfig(root) {
-  const manifest = readJson(root, ".esteira/project.json");
-  const audit = manifest?.audit ?? {};
-  return {
-    // severity at/above which audit blocks; unknown values fall back to "high"
-    failOn: Object.hasOwn(SEVERITY_ORDER, audit.failOn) ? audit.failOn : "high",
-    maxDetails: audit.maxDetails ?? 40,  // advisory detail fetch cap
-    sources: audit.sources ?? ["local", "github"],
-  };
-}
+export { SEVERITY_ORDER, readAuditConfig };
 
 /**
  * `gh esteira audit` (M4): CWE/CVE advisories for the project's dependency
@@ -30,23 +16,13 @@ export function readAuditConfig(root) {
  * with a concrete fix ("upgrade X to >= Y"), plus persisted record.
  * `llm: false` skips the Hermes triage; any LLM failure degrades silently.
  */
-/** @param {{ root: string, json?: boolean, fetchImpl?: import("../types.js").FetchImpl, timeoutMs?: number, llm?: boolean, quiet?: boolean }} input */
-export async function runAudit({ root, json = false, fetchImpl, timeoutMs, llm = true, quiet = false }) {
+/** @param {{ root: string, json?: boolean, fetchImpl?: import("../types.js").FetchImpl, timeoutMs?: number, llm?: boolean, quiet?: boolean, vltRun?: import("./vlt.mjs").VltRunner }} input */
+export async function runAudit({ root, json = false, fetchImpl, timeoutMs, llm = true, quiet = false, vltRun }) {
   const manifest = readJson(root, ".esteira/project.json");
   const config = readAuditConfig(root);
-  const sbom = collectDependencies(root);
-  const summary = sbomSummary(sbom);
-
-  /** @type {AuditFinding[]} */
-  let findings = [];
-  let offlineNote = null;
-  try {
-    if (sbom.length > 0) {
-      findings = await collectCves(sbom, { fetchImpl, timeoutMs, maxDetails: config.maxDetails });
-    }
-  } catch (error) {
-    offlineNote = `Fonte de advisories inacessível — a auditoria rodou offline: ${errorLine(error)}`;
-  }
+  const scan = await scanDependencies({ root, config, fetchImpl, timeoutMs, vltRun });
+  const { findings } = scan;
+  const summary = sbomSummary(scan.sbom);
 
   /** @type {Partial<Record<AuditSeverity, number>>} */
   const counts = {};
@@ -55,7 +31,7 @@ export async function runAudit({ root, json = false, fetchImpl, timeoutMs, llm =
   }
   const blockers = findings
     .filter((f) => (SEVERITY_ORDER[f.severity] ?? 0) >= (SEVERITY_ORDER[config.failOn] ?? 3));
-  const verdict = blockers.length > 0 ? "reproved" : "clean";
+  const verdict = blockers.length > 0 || scan.blocked ? "reproved" : "clean";
 
   // Hermes triage (advisory only): rank fixes, flag false positives, suggest
   // upgrade commands. Never blocks the pipeline; any failure degrades here.
@@ -95,7 +71,7 @@ export async function runAudit({ root, json = false, fetchImpl, timeoutMs, llm =
     blockers: blockers.length,
     findings,
     advisory,
-    note: offlineNote ?? null,
+    note: [...scan.notes, scan.offline].filter(Boolean).join("; ") || null,
   };
 
   try {

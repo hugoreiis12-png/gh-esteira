@@ -97,7 +97,8 @@
       "github"
     ],
     "schedule": "daily",
-    "failOn": "high"
+    "failOn": "high",
+    "engine": "vlt"
   },
   "llm": {
     "enabled": true,

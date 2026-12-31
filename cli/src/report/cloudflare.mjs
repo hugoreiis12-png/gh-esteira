@@ -88,7 +88,7 @@ function auditRecord(f) {
     verdict: "needs_validation",
     fingerprint: fingerprintOf("osv", `${f.id}\u0000${f.ecosystem}/${f.package}`),
     title: `${f.id} em ${f.ecosystem}/${f.package}@${f.version}`,
-    description: `${f.summary} (advisory do OSV.dev; ${fix}).`,
+    description: `${f.summary} (advisory de dependência; ${fix}).`,
     claimed_root_cause: `${f.package}@${f.version} está numa faixa de versões afetada por ${f.id}.`,
     trace: [{ kind: "sink", file: f.source, line: 1, scope: `${f.ecosystem}/${f.package}`, description: `Dependência declarada em ${f.source}.` }],
     evidence: [{ file: f.source, line: 1, description: `${f.package}@${f.version} bateu com ${f.id} (rótulo de severidade: ${f.severity}).` }],

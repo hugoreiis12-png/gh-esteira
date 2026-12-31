@@ -14,6 +14,8 @@ import { checks } from "./checks/index.mjs";
 import { snapshot, writeRun, indexBlobs, treeBlobs, findAttestedRun } from "./attest.mjs";
 import { render } from "./report.mjs";
 import { runPlayground } from "../playground/run.mjs";
+import { headCommit } from "../playground/workspace.mjs";
+import { checkDependencies } from "./dependencies.mjs";
 import { buildProfile } from "../lib/profile.mjs";
 import { resolveLlmSettings } from "../hermes/config.mjs";
 import { gateAdvisory } from "../hermes/advisory.mjs";
@@ -140,20 +142,24 @@ export function readGateConfig(manifest) {
  * On approval the run record becomes a push attestation (see `attest --verify`).
  */
 /**
- * @param {{ root: string, json?: boolean, policyRef?: string | null, head?: boolean, llm?: boolean, fetchImpl?: unknown }} options
+ * @param {{ root: string, json?: boolean, policyRef?: string | null, head?: boolean, llm?: boolean, fetchImpl?: unknown, vltRun?: import("../audit/vlt.mjs").VltRunner }} options
  *   head: validate the HEAD commit itself (vs its parent, or the empty tree
  *   for a root commit) and attest it — for commits that skipped pre-commit.
  *   llm: false to skip the Hermes advisory (default true).
- *   fetchImpl: injected LLM transport (tests run fully offline).
+ *   fetchImpl: injected HTTP transport for the LLM and OSV.dev (tests run fully offline).
+ *   vltRun: injected vlt (same reason).
  * @returns {Promise<RunRecord & { exitCode: number }>}
  */
-export async function runGate({ root, json = false, policyRef = null, head = false, llm = true, fetchImpl }) {
+export async function runGate({ root, json = false, policyRef = null, head = false, llm = true, fetchImpl, vltRun }) {
   /** @type {StagedFile[]} */
   let files = [];
+  let indexId = "";
   try {
     if (head && !indexMatchesHead(root)) {
       throw new Error("--head valida o último commit, mas há mudanças staged: commite-as ou remova-as do índice antes");
     }
+    // Taken before anything is judged: what is attested is what was judged.
+    indexId = indexSnapshot(root);
     files = getStaged(root, head ? { base: headBase(root) } : {});
   } catch (error) {
     // Fail closed (item 1): an unreadable change set is never "approved".
@@ -174,9 +180,10 @@ export async function runGate({ root, json = false, policyRef = null, head = fal
   }
 
   return await evaluate({
-    root, json, policyRef, fileSets: [{ label: null, files }],
+    root, json, policyRef, fileSets: [{ label: null, files }], indexId,
     playgroundArgs: head ? { baselineRef: parentCommit(root) } : {},
-    llm, fetchImpl,
+    baselineRef: head ? parentCommit(root) : headCommit(root),
+    llm, fetchImpl, vltRun,
   });
 }
 
@@ -214,6 +221,7 @@ export async function runGateCommits({ root, commits, json = false, staticOnly =
   const tipTree = snapshot(treeBlobs(root, tip)).id;
   return await evaluate({
     root, json, fileSets, treeRef: tip,
+    baselineRef: commitParent(root, commits[0]),
     skipPlayground: findAttestedRun(root, tipTree) ? "o conteúdo do último commit já foi aprovado pelo gate" : null,
     playgroundArgs: { stagedRef: tip, baselineRef: commitParent(root, commits[0]) },
   });
@@ -227,9 +235,10 @@ export async function runGateCommits({ root, commits, json = false, staticOnly =
  *   playgroundArgs?: { baselineRef?: string | null, stagedRef?: string },
  *   treeRef?: string, skipPlayground?: string | null, noAttest?: boolean,
  *   llm?: boolean, fetchImpl?: unknown,
+ *   indexId?: string, baselineRef?: string | null, vltRun?: import("../audit/vlt.mjs").VltRunner,
  * }} input
  */
-async function evaluate({ root, json, policyRef = null, fileSets, playgroundArgs = {}, treeRef, skipPlayground = null, noAttest = false, llm = true, fetchImpl }) {
+async function evaluate({ root, json, policyRef = null, fileSets, playgroundArgs = {}, treeRef, skipPlayground = null, noAttest = false, llm = true, fetchImpl, indexId, baselineRef = null, vltRun }) {
   const files = fileSets.flatMap((set) => set.files);
   let manifest;
   try {
@@ -281,11 +290,23 @@ async function evaluate({ root, json, policyRef = null, fileSets, playgroundArgs
     }
   }
 
+  if (!noAttest) {
+    findings.push(...await dependencyFindings({ root, files, manifest, revision: treeRef, baselineRef, fetchImpl: /** @type {any} */ (fetchImpl), vltRun }));
+  }
+  // Tests and audits run for a while: an index that moved meanwhile holds content nobody judged.
+  const moved = indexId !== undefined && indexSnapshot(root) !== indexId;
+  if (moved) {
+    findings.push({
+      check: "gate", severity: "high", rule: "index-changed-during-gate", file: "*", line: null,
+      message: "O índice do git mudou enquanto o gate rodava (teste ou outro processo fez git add): nada foi atestado, rode de novo.",
+    });
+  }
+
   const blocking = findings
     .filter((f) => SEVERITY_RANK[f.severity] >= SEVERITY_RANK[config.blockAt]);
   const audit = config.mode === "audit";
 
-  const verdict = blocking.length > 0 && !audit ? "reproved" : "approved";
+  const verdict = moved || (blocking.length > 0 && !audit) ? "reproved" : "approved";
   const exitCode = verdict === "reproved" ? 1 : 0;
 
   // Hermes advisory (advisory only — never touches the verdict above).
@@ -301,11 +322,23 @@ async function evaluate({ root, json, policyRef = null, fileSets, playgroundArgs
   }
 
   return finish({
-    root, json, verdict, exitCode, findings, files, config, playground, treeRef, noAttest, advisory,
+    root, json, verdict, exitCode, findings, files, config, playground, treeRef, noAttest, advisory, indexId,
     note: blocking.length > 0 && audit
       ? "Há findings bloqueantes, mas o modo é 'audit' — commit liberado e registro gravado."
       : null,
   });
+}
+
+/** @param {string} root */
+const indexSnapshot = (root) => snapshot(indexBlobs(root)).id;
+
+/** The dependency check fails closed like the static ones. @param {Parameters<typeof checkDependencies>[0]} input @returns {Promise<Finding[]>} */
+async function dependencyFindings(input) {
+  try {
+    return await checkDependencies(input);
+  } catch (error) {
+    return [{ check: "dependencies", severity: "high", rule: "check-error", file: "*", line: null, message: `A auditoria de dependências falhou — nada é liberado sem ela: ${errorLine(error)}` }];
+  }
 }
 
 /**
@@ -320,6 +353,7 @@ async function evaluate({ root, json, policyRef = null, fileSets, playgroundArgs
  * @property {PlaygroundOutcome | null} [playground]
  * @property {string | null} [note]
  * @property {string} [treeRef] attest this commit's tree instead of the index
+ * @property {string} [indexId] index snapshot taken before the evaluation
  * @property {boolean} [noAttest] never record an attestation (analysis only)
  * @property {import("../types.js").RunRecord["advisory"]} [advisory] Hermes advisory, when the LLM ran
  */
@@ -331,7 +365,7 @@ function finish(result) {
   try {
     if (result.noAttest) tree = null;
     else if (result.treeRef) tree = snapshot(treeBlobs(result.root, result.treeRef)).id;
-    else if (result.files.length) tree = snapshot(indexBlobs(result.root)).id;
+    else if (result.files.length) tree = result.indexId ?? null;
   } catch {
     tree = null;
   }

@@ -4,7 +4,7 @@ A Esteira é uma extensão do GitHub CLI que coloca um pipeline de CI/CD com foc
 
 > Os blocos de comando deste manual não têm comentários (`#`): no zsh interativo, `#` não é comentário a menos que você rode `setopt interactivecomments`. Copie e cole um bloco por vez.
 
-> Versão documentada: **v0.2.1**. Repositório: `https://github.com/hugoreiis12-png/gh-esteira`.
+> Versão documentada: **v0.2.5**. Repositório: `https://github.com/hugoreiis12-png/gh-esteira`.
 
 ---
 
@@ -50,7 +50,7 @@ Você usa o git normalmente. A esteira roda sozinha em cada comando:
 ## 3. Instalação
 
 ```bash
-gh extension install hugoreiis12-png/gh-esteira --pin v0.1.3
+gh extension install hugoreiis12-png/gh-esteira --pin v0.2.5
 gh esteira --version
 ```
 
@@ -173,11 +173,11 @@ No **primeiro** PR, o `security-gate` usa a política da `main`, que ainda não 
 
 | Você faz | A Esteira faz | Se bloquear |
 |---|---|---|
-| `git commit` / `git merge` | `gate`: checagens estáticas (inclui marcadores de conflito) + playground (seus testes no staged e no HEAD) | O **heal** roda sozinho: propõe a correção, verifica com o typecheck e os testes do projeto e grava no working tree se passar. Revise com `git diff`, faça `git add` e commit de novo |
+| `git commit` / `git merge` | `gate`: checagens estáticas (inclui marcadores de conflito) + playground (seus testes no staged e no HEAD) | O **heal** roda sozinho e só **propõe**: guarda a correção em `.esteira/heals/pending`, sem executar nada. Leia os arquivos; para aplicar, `gh esteira heal --apply`, depois `git add` e commit de novo |
 | `git push` | Valida cada commit novo (inclusive `--no-verify`), roda os testes no último e atesta | Corrija o commit apontado em `[commit abc1234]` (por exemplo, com `git rebase -i`) |
 | `git pull` / `git pull --rebase` | Analisa os commits que chegaram e roda o audit se as dependências mudaram | Não bloqueia; trate os avisos (`ATENÇÃO`) |
 | Abrir/atualizar PR | `validate` + `security-gate` no servidor | Veja o log do job (`gh pr checks`, `gh run view --log-failed`) |
-| `gh esteira heal --ci` | Diagnostica o último run com falha do GitHub Actions, propõe a correção e aplica só se a verificação passar | Revise com `git diff`; nada é commitado nem enviado |
+| `gh esteira heal --ci` | Diagnostica o último run com falha do GitHub Actions, propõe a correção, sem executá-la | Revise a proposta e rode `gh esteira heal --apply`; nada é commitado nem enviado |
 | `gh esteira agent` | Chat interativo com o Hermes sobre o projeto (stack, gate, CI, testes) | Somente leitura: não escreve, não commita |
 | `gh esteira audit` | CVEs das dependências via OSV.dev | Atualize o pacote para a versão indicada em `correção:` |
 | `gh esteira report` | Exporta gate + audit no formato `findings.json` da skill da Cloudflare | — |
@@ -204,7 +204,7 @@ Todos aceitam `--dir <path>` (o padrão é o diretório atual). No terminal, `gh
 | `gh esteira help` | Ajuda em PT-BR: lista de comandos, detalhe de um comando ou o manual completo | `help <comando>`, `help manual` |
 | `gh esteira analyze` | Detecta linguagens, gerenciadores, frameworks, infra e comandos. Só lê. Se a raiz não tem manifesto, lista os projetos das subpastas | `--json` |
 | `gh esteira init` | Configura a esteira no projeto de ponta a ponta: manifesto, workflow de CI (com instalação e testes do subprojeto detectado), hooks e fixação das actions por SHA. Idempotente. | `--dry-run`, `--force` (regenera o workflow) |
-| `gh esteira heal` | Diagnostica gate bloqueado, conflito de merge ou CI com falha; pede a correção ao Hermes e só grava se o typecheck e os testes passarem | `--ci`, `--dry-run` |
+| `gh esteira heal` | Diagnostica gate bloqueado, conflito de merge ou CI com falha; pede a correção ao Hermes e a guarda para revisão. Com `--apply`, roda typecheck e testes e grava se passarem | `--ci`, `--apply` |
 | `gh esteira agent` | Conversa em linguagem natural com o Hermes sobre o repositório local e o remoto (GitHub via `gh`: PRs, issues, branches, CI, diff, API GET do próprio repositório). Mostra cada consulta feita antes da resposta. Somente leitura: não escreve nada no repositório nem no GitHub. Comandos no chat: `/limpar`, `/ajuda`, `/sair` | `--dir <path>` |
 | `gh esteira gate` | Roda o gate sobre o que está **staged** | `--json`, `--head` (valida e atesta o último commit), `--policy-ref <commit>` (usado no CI: lê a política desse commit) |
 | `gh esteira attest --verify` | Confere se o HEAD é um snapshot aprovado | `--json` |
@@ -312,7 +312,7 @@ gh esteira audit
 gh esteira report
 ```
 
-O `audit` lê os manifestos de npm (com lockfile), Python, Go e Rust e consulta o OSV.dev. Para cada advisory, mostra `pacote@versão`, severidade, resumo e a correção (`correção: atualize X para >= Y`). O `report` grava `.esteira/reports/findings.json`. Se o OSV.dev estiver fora do ar, o audit roda offline: sai com 0 e uma nota avisando.
+O `audit` lê os manifestos de npm (com lockfile), Python, Go e Rust e consulta o OSV.dev. Com o [vlt](https://www.vlt.io) instalado (`npm install -g vlt`, Node ≥ 22.22), os projetos npm com lockfile passam por `vlt audit`, que cobre também as dependências transitivas, malware e typosquat (dados do Socket). A análise roda numa cópia temporária dos manifestos, sem scripts de instalação; os nomes e versões dos pacotes públicos são enviados aos serviços do vlt/Socket. `audit.engine` escolhe `auto` (padrão: usa o vlt se houver), `vlt` (exige e reprova se faltar ou ficar incompleto) ou `osv`. `ESTEIRA_VLT` aponta o executável, ou `off` desliga. Para cada advisory, mostra `pacote@versão`, severidade, resumo e a correção (`correção: atualize X para >= Y`). O `report` grava `.esteira/reports/findings.json`. Se o OSV.dev estiver fora do ar, o audit roda offline: sai com 0 e uma nota avisando.
 
 O `report` segue o contrato da [skill de security-audit da Cloudflare](https://github.com/cloudflare/security-audit-skill):
 
@@ -373,11 +373,13 @@ Promoção manual: `gh esteira promote --tag <sha> --env staging --repo OWNER/gi
 
 ---
 
-## 13. Limitações conhecidas (v0.2.1)
+## 13. Limitações conhecidas (v0.2.5)
 
 - **Regras estáticas são heurísticas:** batem em texto, inclusive dentro de strings e comentários. Se um falso positivo aparecer, reescreva o trecho. Não existe allowlist por linha.
 - **Subpastas:** quando o código está numa única subpasta (ex.: `cli/`, com `package.json` de scripts `test`/`typecheck`), o `init` usa esses comandos na raiz sozinho (`npm --prefix cli run test`). Com várias subpastas, configure `profile.commands` à mão.
-- **Heal:** a correção só é gravada se o typecheck e os testes passarem com ela aplicada. Sem comandos de verificação, o heal não aplica nada. A correção é validada pelo projeto, não por prova formal.
+- **Heal:** a resposta do modelo é tratada como não confiável. Sem `--apply` nada dela é executado nem gravado no projeto; com `--apply` os testes **executam o código proposto na sua máquina**, então leia antes. Sem comandos de verificação, o heal não aplica nada.
+- **Dependências no gate:** quando o commit ou o push muda um manifesto ou lockfile, o gate audita o conteúdo que vai entrar (não o working tree). Pacote malicioso sempre bloqueia; vulnerabilidade em `audit.failOn` ou acima bloqueia quando é nova (as que já existiam geram aviso). Sem conseguir auditar (vlt exigido e ausente, falha do vlt, OSV.dev inacessível), o gate bloqueia. `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `poetry.lock` e `uv.lock` não são lidos.
+- **Heal (verificação):** a correção é validada pelo projeto, não por prova formal.
 - **Repositórios embutidos:** pastas que são outros repositórios git (gitlinks) não são validadas pelo gate do repositório externo. Rode a Esteira em cada um deles.
 - **Idioma:** as mensagens da CLI estão em PT-BR. IDs de regra, chaves de JSON e os textos vindos do OSV.dev (resumo do advisory) continuam em inglês.
 - **Attestations são locais:** `.esteira/runs/*.json` é um registro local, não assinado. A garantia vem do `security-gate` obrigatório no CI.

@@ -44,10 +44,21 @@ const CI = {
   blocker: "O efeito depende de quais eventos disparam o workflow, de quais secrets existem e das configurações de Actions do repositório — nada disso é visível no código.",
 };
 
+const DEPENDENCY = {
+  attackClass: "SUPPLY-CHAIN-AND-RELEASE.md#Mutable and unbound build inputs",
+  verdict: /** @type {const} */ ("needs_validation"),
+  intended: "Só são instaladas versões de pacotes sem advisory conhecido.",
+  fix: "Atualize para a versão corrigida ou remova o pacote, e gere o lockfile de novo.",
+  blocker: "O advisory não prova que o código vulnerável é alcançado pelo projeto.",
+  plan: "Rode `gh esteira audit` e confirme o caminho que traz o pacote.",
+};
+
 /** @type {Record<string, RuleMeta>} */
 export const CATALOG = {
   "secret-aws": SECRET,
   "secret-github": SECRET,
+  "secret-anthropic": SECRET,
+  "secret-stripe": SECRET,
   "secret-npm": SECRET,
   "secret-google": SECRET,
   "secret-slack": SECRET,
@@ -84,6 +95,12 @@ export const CATALOG = {
   "dangerous-rm-rf": { ...DANGEROUS, attackClass: "ATTACK-CLASSES.md#Resource and file handling", rootCause: "Uma remoção recursiva forçada mira / ou ~.", fix: "Limite a remoção a uma variável de diretório validada e não vazia." },
   "dangerous-chmod-777": { ...DANGEROUS, attackClass: "ATTACK-CLASSES.md#Resource and file handling", rootCause: "Permissão de escrita para todos é aplicada.", fix: "Conceda só a permissão mínima de que o processo dono precisa." },
   "dangerous-insecure-tls": { ...DANGEROUS, attackClass: "ATTACK-CLASSES.md#Cryptography and secrets", rootCause: "A verificação de certificado TLS está desligada.", fix: "Mantenha a verificação; confie explicitamente numa CA privada em vez de desligar a checagem." },
+  "vulnerable-dependency": {
+    ...DEPENDENCY, rootCause: "A mudança passa a instalar uma versão de pacote com vulnerabilidade conhecida.",
+  },
+  "malicious-dependency": {
+    ...DEPENDENCY, rootCause: "A mudança passa a instalar um pacote classificado como malicioso.",
+  },
   "ci-privileged-pr-checkout": {
     ...CI, attackClass: "SUPPLY-CHAIN-AND-RELEASE.md#Untrusted code in a privileged workflow",
     rootCause: "Um workflow pull_request_target/workflow_run faz checkout do código do PR, então o código do contribuidor roda com os segredos e o token de escrita do repositório base.",
@@ -122,4 +139,4 @@ export const CATALOG = {
 };
 
 /** Rules that describe the gate's own operation, not a vulnerability. */
-export const OPERATIONAL = /^(?:playground-|gate-|check-error$|large-file$|submodule-not-scanned$)/;
+export const OPERATIONAL = /^(?:playground-|gate-|check-error$|large-file$|submodule-not-scanned$|dependency-audit-|lockfile-not-audited$|preexisting-|index-changed-during-gate$)/;

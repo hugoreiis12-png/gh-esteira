@@ -3,6 +3,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { runGate, runGateCommits } from "../gate/run.mjs";
 import { runAudit } from "../audit/run.mjs";
+import { isDependencyFile } from "../audit/manifests.mjs";
 import { runHeal, renderHeal } from "../heal/run.mjs";
 import { severityLabel } from "../lib/labels.mjs";
 import { exists, errorLine } from "../lib/fs-tools.mjs";
@@ -21,13 +22,6 @@ import { exists, errorLine } from "../lib/fs-tools.mjs";
 export const HOOK_NAMES = ["pre-commit", "pre-merge-commit", "pre-push", "post-merge", "post-rewrite"];
 
 const ZERO = /^0+$/;
-// ponytail: o primeiro push de um histórico longo validaria commit a commit;
-// acima disto a faixa vira um diff único (o CI continua validando o PR).
-const MAX_COMMITS = 100;
-const DEPENDENCY_FILES = new Set([
-  "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb",
-  "requirements.txt", "pyproject.toml", "poetry.lock", "uv.lock", "Pipfile.lock", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock",
-]);
 // Registros da esteira nunca devem ir para o git, nem em repositórios sem init.
 const LOCAL_EXCLUDES = [".esteira/runs/", ".esteira/tmp/", ".esteira/audits/", ".esteira/reports/", ".esteira/heals/", ".esteira/backups/"];
 
@@ -35,8 +29,8 @@ const LOCAL_EXCLUDES = [".esteira/runs/", ".esteira/tmp/", ".esteira/audits/", "
 const git = (root, args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 /**
- * A blocked commit gets Hermes' fix, verified by the project's own checks, in
- * the working tree. The commit stays blocked: the user reviews, stages, commits.
+ * A blocked commit gets Hermes' proposal, saved for review. Nothing the model
+ * wrote is run or written to the project here: that takes `heal --apply`.
  * Off with ESTEIRA_HEAL=0. Never blocks on its own failure.
  * @param {string} root
  */
@@ -127,11 +121,7 @@ export async function runHook(name, { root, args, stdin }) {
       process.stderr.write("[esteira] validação do push desligada pelo arquivo .esteira/push-disabled.\n");
       return 0;
     }
-    let commits = commitsToPush(root, args[0] ?? "origin", stdin);
-    if (commits.length > MAX_COMMITS) {
-      process.stderr.write(`[esteira] ${commits.length} commits novos: validando a faixa como um diff único (o security-gate do CI valida o PR).\n`);
-      commits = [commits[commits.length - 1]];
-    }
+    const commits = commitsToPush(root, args[0] ?? "origin", stdin);
     if (commits.length === 0) return 0;
     process.stdout.write(`Esteira pre-push — validando ${commits.length} commit(s) que ainda não estão no remoto\n`);
     return (await runGateCommits({ root, commits })).exitCode;
@@ -147,13 +137,13 @@ export async function runHook(name, { root, args, stdin }) {
   }
   if (incoming.length === 0) return 0;
   try {
-    const run = await runGateCommits({ root, commits: incoming.slice(-MAX_COMMITS), json: true, staticOnly: true });
+    const run = await runGateCommits({ root, commits: incoming, json: true, staticOnly: true });
     const problems = run.findings.filter((f) => !/^(?:playground-|submodule-)/.test(f.rule));
     process.stdout.write(problems.length
       ? `${renderWarnings(run, `Esteira (${name === "post-merge" ? "pull/merge" : "rebase"}) — ATENÇÃO: o que chegou tem ${problems.length} problema(s) de segurança:`)}\n`
       : `Esteira (${name === "post-merge" ? "pull/merge" : "rebase"}) — ${incoming.length} commit(s) recebido(s) analisado(s): nada encontrado.\n`);
     const changed = git(root, ["diff", "--name-only", "ORIG_HEAD", "HEAD"]).split("\n");
-    if (changed.some((f) => DEPENDENCY_FILES.has(f.split("/").pop() ?? ""))) {
+    if (changed.some(isDependencyFile)) {
       process.stdout.write("Esteira — as dependências mudaram; rodando a auditoria de CVEs:\n");
       await runAudit({ root });
     }

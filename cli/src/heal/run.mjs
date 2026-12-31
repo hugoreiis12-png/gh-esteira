@@ -7,17 +7,19 @@ import { buildProfile } from "../lib/profile.mjs";
 import { realProjectPath } from "../agent/tools.mjs";
 import { collectEvidence, classify } from "./evidence.mjs";
 import { buildHealPrompt, parseProposal } from "./proposal.mjs";
+import { savePending, loadPending, clearPending } from "./pending.mjs";
 import { verifyProposal } from "./verify.mjs";
 
 export const HEALS_DIR = ".esteira/heals";
 
 /**
  * @typedef {{
- *   status: "nothing" | "no-llm" | "unverifiable" | "llm-error" | "invalid-proposal" | "rejected" | "verified" | "applied",
+ *   status: "nothing" | "no-llm" | "unverifiable" | "llm-error" | "invalid-proposal" | "rejected" | "proposed" | "no-proposal" | "applied",
  *   kind: string,
  *   summary: string,
  *   diagnosis: string,
  *   files: string[],
+ *   previews: string[],
  *   results: VerifyResult[],
  *   error: string | null,
  * }} HealResult
@@ -25,7 +27,7 @@ export const HEALS_DIR = ".esteira/heals";
 
 /** @param {Partial<HealResult>} fields @returns {HealResult} */
 const result = (fields) => ({
-  status: "nothing", kind: "none", summary: "", diagnosis: "", files: [], results: [], error: null, ...fields,
+  status: "nothing", kind: "none", summary: "", diagnosis: "", files: [], previews: [], results: [], error: null, ...fields,
 });
 
 /** Verification commands the project declares: a fix is only applied when these pass. @param {string} root */
@@ -47,15 +49,20 @@ function recordHeal(root, outcome) {
 }
 
 /**
- * `gh esteira heal`: diagnoses the current failure (gate, merge conflict or
- * the latest CI run), asks Hermes for a fix, and writes it to the working tree
- * ONLY if the project's own typecheck and tests pass with the fix applied.
- * Nothing is staged or committed: the user reviews the diff and commits again.
+ * `gh esteira heal`: diagnoses the current failure (gate, merge conflict or the
+ * latest CI run) and asks Hermes for a fix, which is only SAVED for review.
+ * Model output is untrusted: nothing of it runs until `apply`, the user's word
+ * that they read it. Nothing is ever staged or committed.
  *
- * @param {{ root: string, ci?: boolean, dryRun?: boolean, fetchImpl?: unknown }} input
+ * @param {{ root: string, ci?: boolean, apply?: boolean, fetchImpl?: unknown }} input
  * @returns {Promise<HealResult>}
  */
-export async function runHeal({ root, ci = false, dryRun = false, fetchImpl }) {
+export async function runHeal({ root, ci = false, apply = false, fetchImpl }) {
+  return apply ? applyPending(root) : propose({ root, ci, fetchImpl });
+}
+
+/** @param {{ root: string, ci: boolean, fetchImpl?: unknown }} input @returns {Promise<HealResult>} */
+async function propose({ root, ci, fetchImpl }) {
   const evidence = collectEvidence(root, { ci });
   const problem = classify(evidence);
   if (problem.kind === "none") return result({ summary: problem.summary });
@@ -63,30 +70,46 @@ export async function runHeal({ root, ci = false, dryRun = false, fetchImpl }) {
   const base = { kind: problem.kind, summary: problem.summary };
   const settings = resolveLlmSettings(readJson(root, ".esteira/project.json"));
   if (!settings.endpoint) return result({ ...base, status: "no-llm" });
-
-  const commands = verificationCommands(root);
-  if (commands.length === 0) return result({ ...base, status: "unverifiable" });
+  if (verificationCommands(root).length === 0) return result({ ...base, status: "unverifiable" });
 
   const llm = await generate({ settings, prompt: buildHealPrompt({ root, evidence, ...base }), fetchImpl });
   if (llm.status !== "ok") return result({ ...base, status: "llm-error", error: llm.error });
 
   const proposal = parseProposal(llm.text, root);
   if (!proposal) return result({ ...base, status: "invalid-proposal" });
-  // A symlink in the repo must not turn a proposed file into a write outside it.
+  const outside = unsafeTarget(root, proposal.files);
+  const files = proposal.files.map((f) => f.path);
+  if (outside) return result({ ...base, status: "rejected", files, error: outside });
+  return result({ ...base, status: "proposed", diagnosis: proposal.diagnosis, files, previews: savePending(root, proposal) });
+}
+
+/** A symlink in the repo must not turn a proposed file into a write outside it. @param {string} root @param {FileFix[]} fixes */
+function unsafeTarget(root, fixes) {
   try {
-    for (const fix of proposal.files) realProjectPath(root, fix.path);
+    for (const fix of fixes) realProjectPath(root, fix.path);
+    return null;
   } catch (error) {
-    return result({ ...base, status: "rejected", files: proposal.files.map((f) => f.path), error: errorLine(error) });
+    return errorLine(error);
   }
+}
+
+/** Verifies the reviewed proposal with the project's checks and writes it. @param {string} root @returns {HealResult} */
+function applyPending(root) {
+  const base = { kind: "proposal", summary: "proposta revisada" };
+  const proposal = loadPending(root);
+  if (!proposal) return result({ ...base, status: "no-proposal" });
+  const files = proposal.files.map((f) => f.path);
+  const commands = verificationCommands(root);
+  if (commands.length === 0) return result({ ...base, status: "unverifiable" });
+  const outside = unsafeTarget(root, proposal.files);
+  if (outside) return result({ ...base, status: "rejected", files, error: outside });
 
   const check = verifyProposal({ root, files: proposal.files, commands });
-  const files = proposal.files.map((f) => f.path);
-  if (!check.ok) {
-    return result({ ...base, status: "rejected", diagnosis: proposal.diagnosis, files, results: check.results, error: check.error });
-  }
-  if (dryRun) return result({ ...base, status: "verified", diagnosis: proposal.diagnosis, files, results: check.results });
-
-  return applyFixes(root, { ...base, diagnosis: proposal.diagnosis, files, results: check.results }, proposal.files);
+  const outcome = { ...base, diagnosis: proposal.diagnosis, files, results: check.results, previews: [] };
+  if (!check.ok) return result({ ...outcome, status: "rejected", error: check.error });
+  const applied = applyFixes(root, outcome, proposal.files);
+  clearPending(root);
+  return applied;
 }
 
 /**
@@ -109,7 +132,8 @@ const verdictLine = (outcome) => {
     "llm-error": `Hermes indisponível (${outcome.error}): nenhuma correção proposta.`,
     "invalid-proposal": "A resposta do Hermes não é uma proposta válida (JSON com até 5 arquivos seguros): nada foi alterado.",
     rejected: `Correção REJEITADA: a verificação do projeto falhou com a correção aplicada. Nada foi alterado.${outcome.error ? ` (${outcome.error})` : ""}`,
-    verified: "Correção verificada (dry-run): nada foi gravado.",
+    proposed: "Correção PROPOSTA, não aplicada: nada do que o modelo escreveu foi executado.",
+    "no-proposal": "Nenhuma proposta válida pendente: rode `gh esteira heal` primeiro.",
     applied: "Correção aplicada no working tree e verificada. Nada foi commitado.",
   };
   return map[outcome.status];
@@ -121,6 +145,10 @@ export function renderHeal(outcome) {
   if (outcome.diagnosis) lines.push(`Diagnóstico: ${outcome.diagnosis}`);
   if (outcome.files.length) lines.push(`Arquivos: ${outcome.files.join(", ")}`);
   for (const r of outcome.results) lines.push(`  [${r.key}] ${r.cmd} → código ${r.code}`);
+  if (outcome.status === "proposed") {
+    lines.push("Leia cada arquivo proposto antes de aplicar:", ...outcome.files.map((file, i) => `  git diff --no-index -- "${file}" "${outcome.previews[i]}"`));
+    lines.push("Só depois rode `gh esteira heal --apply` — ele EXECUTA os testes do projeto com esse código na sua máquina.");
+  }
   if (outcome.status === "applied") {
     lines.push("Próximo passo: revise com `git diff`, rode `git add` nos arquivos e faça o commit de novo (o gate roda outra vez).");
   }
