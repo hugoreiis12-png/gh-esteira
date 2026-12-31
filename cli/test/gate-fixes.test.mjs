@@ -186,3 +186,19 @@ test("the project's tests never inherit the git variables of a hook", async () =
     delete process.env.GIT_INDEX_FILE;
   }
 });
+
+// ---- latency
+
+test("a passing suite runs once: the base and the model are not consulted", async () => {
+  const dir = suiteRepo("process.exit(0);\n");
+  write(dir, "app.js", "1\n");
+  git(dir, "add", "-A");
+  process.env.ESTEIRA_LLM_ENABLED = "true";
+  try {
+    const run = await runGate({ root: dir, json: true, fetchImpl: async () => assert.fail("no model call on a clean run") });
+    assert.deepEqual(run.playground.results.map((r) => r.stage), ["suite"]);
+    assert.equal(run.advisory, null);
+  } finally {
+    process.env.ESTEIRA_LLM_ENABLED = "false";
+  }
+});

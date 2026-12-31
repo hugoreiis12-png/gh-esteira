@@ -313,7 +313,8 @@ async function evaluate({ root, json, policyRef = null, fileSets, playgroundArgs
   // `llm: false` (from --no-llm) or a disabled manifest config short-circuits
   // to null; any failure also degrades to null. A config typo never blocks.
   let advisory = null;
-  if (llm) {
+  // Asked only when something blocks: a clean run never waits for the model.
+  if (llm && blocking.length > 0) {
     try {
       advisory = await gateAdvisory({ root, manifest, config, verdict, findings, files, fetchImpl });
     } catch {

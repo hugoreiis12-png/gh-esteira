@@ -7,7 +7,7 @@
     "gh-esteira": "src/index.mjs"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --import ./test/offline.mjs --test test/*.test.mjs",
     "analyze": "node src/index.mjs analyze --json",
     "typecheck": "node node_modules/typescript/bin/tsc -p .",
     "check": "npm run typecheck && npm test"

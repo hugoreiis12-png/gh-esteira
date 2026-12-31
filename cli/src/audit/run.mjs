@@ -37,7 +37,7 @@ export async function runAudit({ root, json = false, fetchImpl, timeoutMs, llm =
   // upgrade commands. Never blocks the pipeline; any failure degrades here.
   /** @type {import("../types.js").AuditRecord["advisory"]} */
   let advisory = null;
-  if (llm) {
+  if (llm && findings.length > 0) {
     try {
       const preliminary = /** @type {import("../types.js").AuditRecord} */ ({
         schemaVersion: 1, tool: "@esteira/cli", kind: "cve-audit", generatedAt: new Date().toISOString(),
