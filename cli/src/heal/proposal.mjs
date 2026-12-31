@@ -1,8 +1,7 @@
 /** @typedef {{ path: string, content: string }} FileFix */
 /** @typedef {{ diagnosis: string, files: FileFix[] }} Proposal */
 import fs from "node:fs";
-import path from "node:path";
-import { safeRelPath } from "../agent/tools.mjs";
+import { safeRelPath, realProjectPath } from "../agent/tools.mjs";
 import { errorLine } from "../lib/fs-tools.mjs";
 
 export const MAX_FILES = 5;
@@ -10,10 +9,13 @@ const MAX_FILE_CHARS = 200_000;
 const MAX_CONTEXT_CHARS = 5_000;
 const MAX_FINDINGS = 20;
 
+// Never written by a proposal: esteira's records, installed code, other hooks.
+const PROTECTED = /(?:^|\/)(?:\.esteira|node_modules|\.husky|\.githooks)(?:\/|$)/i;
+
 /** @param {string} root @param {string} rel */
 function currentContent(root, rel) {
   try {
-    return fs.readFileSync(path.join(root, rel), "utf8").slice(0, MAX_CONTEXT_CHARS);
+    return fs.readFileSync(realProjectPath(root, rel), "utf8").slice(0, MAX_CONTEXT_CHARS);
   } catch (error) {
     return `(não lido: ${errorLine(error)})`;
   }
@@ -72,7 +74,7 @@ function toFileFix(item, root) {
   if (typeof item?.content !== "string" || item.content.length > MAX_FILE_CHARS) return null;
   try {
     const rel = safeRelPath(root, item.path);
-    if (rel.startsWith(".esteira/")) return null;
+    if (PROTECTED.test(rel)) return null;
     return { path: rel, content: item.content };
   } catch {
     return null;

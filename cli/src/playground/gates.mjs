@@ -49,8 +49,8 @@ export function evaluateSuite({ staged, baseline, settings }) {
   }
 
   const baselineClean = baseline ? baseline.code === 0 : true;
-  const before = baselineClean ? 0 : countFailures(baseline?.stdout);
-  const after = countFailures(staged.stdout);
+  const before = baselineClean ? 0 : baseline?.failures ?? countFailures(baseline?.stdout);
+  const after = staged.failures ?? countFailures(staged.stdout);
 
   if (baselineClean) {
     return {
@@ -59,6 +59,16 @@ export function evaluateSuite({ staged, baseline, settings }) {
         `Os testes falharam no snapshot staged (${after} falha(s)); no HEAD eles passavam — quebra introduzida por esta mudança.`,
       ),
       lines: [`testes ${staged.cmd}: FALHOU depois=${after} antes=0 (${staged.ms} ms)`],
+      ok: false,
+    };
+  }
+  if (before === 0 && after === 0) {
+    return {
+      finding: finding(
+        "suite-unverifiable", "medium",
+        "Os testes falham aqui e no HEAD, sem contagem de falhas para comparar: não dá para saber se esta mudança quebrou algo. Faça a suíte passar.",
+      ),
+      lines: [`testes ${staged.cmd}: FALHOU, sem como comparar com o HEAD`],
       ok: false,
     };
   }

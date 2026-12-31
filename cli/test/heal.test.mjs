@@ -92,30 +92,45 @@ test("verifyProposal sees uncommitted working-tree changes, not only HEAD", () =
   assert.equal(result.ok, true);
 });
 
-test("runHeal applies a verified fix to the working tree, records it, and stages nothing", async () => {
+const propose = (dir, content) => runHeal({ root: dir, fetchImpl: fakeHermes(proposal([{ path: "fix.txt", content }])) });
+
+test("runHeal only proposes: nothing the model wrote reaches the working tree", async () => {
   const dir = project();
-  const outcome = await runHeal({ root: dir, fetchImpl: fakeHermes(proposal([{ path: "fix.txt", content: "FIXED" }])) });
+  const outcome = await propose(dir, "FIXED");
+  assert.equal(outcome.status, "proposed");
+  assert.equal(fs.existsSync(path.join(dir, "fix.txt")), false);
+  assert.equal(fs.readFileSync(path.join(dir, outcome.previews[0]), "utf8"), "FIXED");
+  assert.match(renderHeal(outcome), /heal --apply/);
+});
+
+test("heal --apply writes the reviewed proposal once it passes, records it, stages nothing", async () => {
+  const dir = project();
+  await propose(dir, "FIXED");
+  const outcome = await runHeal({ root: dir, apply: true, fetchImpl: async () => assert.fail("apply calls no model") });
   assert.equal(outcome.status, "applied");
-  assert.equal(outcome.kind, "gate-block");
   assert.equal(fs.readFileSync(path.join(dir, "fix.txt"), "utf8"), "FIXED");
   assert.equal(git(dir, "diff", "--cached", "--name-only"), "", "nothing is staged");
-  assert.ok(fs.readdirSync(path.join(dir, ".esteira", "heals")).length === 1, "the heal is recorded");
+  assert.equal(fs.existsSync(path.join(dir, ".esteira", "heals", "pending")), false);
   assert.match(renderHeal(outcome), /Nada foi commitado/);
 });
 
-test("runHeal rejects a fix that breaks the checks and leaves the working tree as it was", async () => {
+test("heal --apply rejects a proposal that breaks the checks", async () => {
   const dir = project();
-  const outcome = await runHeal({ root: dir, fetchImpl: fakeHermes(proposal([{ path: "fix.txt", content: "WRONG" }])) });
+  await propose(dir, "WRONG");
+  const outcome = await runHeal({ root: dir, apply: true });
   assert.equal(outcome.status, "rejected");
   assert.equal(fs.existsSync(path.join(dir, "fix.txt")), false);
   assert.match(renderHeal(outcome), /REJEITADA/);
 });
 
-test("runHeal dry-run verifies and writes nothing", async () => {
-  const dir = project();
-  const outcome = await runHeal({ root: dir, dryRun: true, fetchImpl: fakeHermes(proposal([{ path: "fix.txt", content: "FIXED" }])) });
-  assert.equal(outcome.status, "verified");
-  assert.equal(fs.existsSync(path.join(dir, "fix.txt")), false);
+test("heal --apply without a proposal does nothing", async () => {
+  assert.equal((await runHeal({ root: project(), apply: true })).status, "no-proposal");
+});
+
+test("parseProposal refuses git internals and hooks in any spelling", () => {
+  for (const rel of [".GIT/hooks/post-checkout", ".git./config", "git~1/hooks/x", "a/.Git/config", ".ESTEIRA/project.json", "node_modules/x/i.js", ".husky/pre-commit", "a.js:stream"]) {
+    assert.equal(parseProposal(proposal([{ path: rel, content: "x" }]), "/tmp/proj"), null, rel);
+  }
 });
 
 test("runHeal refuses to change anything without a verification command", async () => {

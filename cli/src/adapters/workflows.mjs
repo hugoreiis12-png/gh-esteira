@@ -1,5 +1,6 @@
 /** @typedef {import("../types.js").CommandKey} CommandKey */
 /** @typedef {import("../types.js").Profile} Profile */
+import { VLT_VERSION } from "../audit/vlt.mjs";
 import { exists, readFile, writeFile, writeIfMissing } from "../lib/fs-tools.mjs";
 import { sourceEnv, installStep } from "./esteira-source.mjs";
 
@@ -90,7 +91,9 @@ ${sourceEnv("      ")}      BASE_SHA: ${"${{ github.event.pull_request.base.sha 
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-${installStep}      # Stage everything since the base so \`gate\` judges the whole change set.
+${installStep}      - name: Install vlt (dependency audit of the gate)
+        run: npm install -g vlt@${VLT_VERSION}
+      # Stage everything since the base so \`gate\` judges the whole change set.
       # A push that creates a branch sends before=0000…: compare with HEAD~1 then.
       - name: Stage the change set against its base
         run: |
@@ -104,7 +107,7 @@ ${installStep}      # Stage everything since the base so \`gate\` judges the who
           git reset --soft "$CHANGE_BASE"
       # Policy comes from the base commit, never from the PR being judged.
       - name: Esteira gate (server-side)
-        run: node "$ESTEIRA" gate --policy-ref "$CHANGE_BASE"
+        run: node "$ESTEIRA" gate --policy-ref "$CHANGE_BASE" --no-llm
 `;
 }
 

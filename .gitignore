@@ -3,3 +3,4 @@ node_modules/
 .esteira/tmp/
 .esteira/hooks/
 .esteira/audits/
+.esteira/heals/

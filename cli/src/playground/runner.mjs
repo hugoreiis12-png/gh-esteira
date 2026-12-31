@@ -7,6 +7,8 @@ export function splitCommand(cmd) {
   return cmd.trim().split(/\s+/).filter(Boolean);
 }
 
+const GIT_HOOK_VARS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"];
+
 /**
  * Environment for playground commands. The host runner's variables must not
  * leak: NODE_TEST_CONTEXT (injected by Node's test harness) makes an inner
@@ -18,6 +20,8 @@ export function gateEnv(extra = {}) {
   delete env.NODE_TEST_CONTEXT;
   delete env.NODE_OPTIONS;
   delete env.NODE_PATH;
+  // A git hook exports these: a test suite running git would hit the real repository.
+  for (const name of GIT_HOOK_VARS) delete env[name];
   return env;
 }
 
@@ -86,7 +90,7 @@ export function runCommand(dir, cmd, { timeoutMs = 120_000 } = {}) {
   const code = timedOut ? "timeout" : result.status ?? "error";
   const full = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
   // Counted on the full output: the kept tail would undercount long reports.
-  return { cmd, code, ms: Date.now() - started, stdout: tail(full), errors: countErrors(full) };
+  return { cmd, code, ms: Date.now() - started, stdout: tail(full), errors: countErrors(full), failures: countFailures(full) };
 }
 
 const tail = (/** @type {string} */ s, max = 4000) => (s.length > max ? `…${s.slice(-max)}` : s);

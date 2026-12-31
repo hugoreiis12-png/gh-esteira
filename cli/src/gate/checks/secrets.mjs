@@ -20,6 +20,18 @@ const RULES = [
     message: "Token do GitHub",
   },
   {
+    id: "secret-github", severity: "high", re: /\bgithub_pat_[A-Za-z0-9_]{40,}\b/,
+    message: "Token fine-grained do GitHub",
+  },
+  {
+    id: "secret-anthropic", severity: "high", re: /\bsk-ant-[A-Za-z0-9_-]{20,}/,
+    message: "Chave de API da Anthropic",
+  },
+  {
+    id: "secret-stripe", severity: "high", re: /\b[sr]k_live_[A-Za-z0-9]{20,}\b/,
+    message: "Chave secreta de produção do Stripe",
+  },
+  {
     id: "secret-npm", severity: "high", re: /\bnpm_[A-Za-z0-9]{36}\b/,
     message: "Token de publicação do npm",
   },

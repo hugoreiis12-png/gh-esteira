@@ -79,6 +79,8 @@ export interface CommandResult {
   stdout: string;
   /** Error count of the whole output (typecheck/lint reports). */
   errors?: number;
+  /** Test-failure count of the whole output; the kept tail may lack the summary. */
+  failures?: number;
 }
 
 export interface PlaygroundOutcome {
@@ -222,7 +224,7 @@ export interface Manifest {
     playground?: Partial<PlaygroundSettings>;
     llm?: { enabled?: boolean; endpoint?: string; model?: string; timeoutMs?: number };
   };
-  audit?: { failOn?: string; maxDetails?: number; sources?: string[] };
+  audit?: { failOn?: string; maxDetails?: number; sources?: string[]; engine?: string };
   gitops?: { repo?: string };
   llm?: { enabled?: boolean; endpoint?: string; model?: string; timeoutMs?: number };
 }
@@ -253,6 +255,8 @@ export interface AuditFinding {
   summary: string;
   fixed: string[];
   ecosystem: Ecosystem;
+  /** vlt: "vulnerability", "malware", … */
+  kind?: string;
 }
 
 /** `.esteira/audits/latest.json`. */

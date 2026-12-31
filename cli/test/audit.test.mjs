@@ -12,6 +12,8 @@ import { runAudit } from "../src/audit/run.mjs";
 // Hermetic: the triage LLM lives on a LAN address that CI runners cannot reach.
 // Without this, every runAudit call waits for the LLM timeout (60 s) first.
 process.env.ESTEIRA_LLM_ENABLED = "false";
+// These tests cover the OSV path; an installed vlt would reach the network.
+process.env.ESTEIRA_VLT = "off";
 
 function fixtureProject() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "esteira-audit-"));

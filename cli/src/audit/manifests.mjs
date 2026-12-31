@@ -10,6 +10,15 @@ import { readJson, readFile, exists } from "../lib/fs-tools.mjs";
  * declared range is kept and the batch query uses a conservative floor.
  */
 
+/** A change to one of these files changes what gets installed. */
+export const DEPENDENCY_FILES = new Set([
+  "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "vlt-lock.json",
+  "requirements.txt", "pyproject.toml", "poetry.lock", "uv.lock", "Pipfile.lock", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock",
+]);
+
+/** @param {string} file posix path */
+export const isDependencyFile = (file) => DEPENDENCY_FILES.has(file.split("/").pop() ?? "");
+
 /** @param {any} pkg package.json @returns {{ name: string, range: string, kind: "prod" | "dev" }[]} */
 function npmDeps(pkg) {
   return [

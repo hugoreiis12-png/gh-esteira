@@ -5,7 +5,7 @@ const SEV_LABEL = (/** @type {string} */ s) => severityLabel(s).padEnd(12);
 /** @param {AuditRecord} record */
 export function render(record) {
   const lines = [];
-  lines.push("Esteira audit — CVEs e advisories das dependências (OSV.dev)");
+  lines.push("Esteira audit — CVEs e advisories das dependências (OSV.dev / vlt)");
   const eco = Object.entries(record.sbom.byEcosystem)
     .map(([k, v]) => `${k} ${v}`).join(", ");
   lines.push(`Dependências: ${record.sbom.total} analisada(s)${eco ? ` (${eco})` : ""}`);
